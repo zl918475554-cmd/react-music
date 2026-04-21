@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useInterval, useSetState } from "@/utils/hooks";
 import music from "@/utils/music";
-import { Layout, CollectSong, Toast, Modal } from "@/components";
+import { Layout, CollectSong, Toast, Modal, Visualizer } from "@/components";
 import Controller from "../routeController";
 import type { MusicItem } from "@/utils/music";
 
@@ -52,6 +52,7 @@ interface FuncCtx {
     setPlaylist: (list: SongItem[]) => void;
     setPlayMode: (mode: State["playMode"]) => void;
     collectSong: (id: number) => void;
+    toggleVisualizer: () => void;
 }
 
 // 是否播放中、播放列表、播放模式、当前播放音乐
@@ -68,10 +69,15 @@ function AppContainer() {
     const [state, setState] = useSetState<State>(initialState);
     const [visible, setVisible] = useState(false);
     const [collectId, setCollectId] = useState(0);
+    const [showVisualizer, setShowVisualizer] = useState(false);
 
     const handleCancle = useCallback(() => {
         setCollectId(0);
         setVisible(false);
+    }, []);
+
+    const toggleVisualizer = useCallback(() => {
+        setShowVisualizer(prev => !prev);
     }, []);
 
     const globalFunc = useMemo(() => {
@@ -178,8 +184,9 @@ function AppContainer() {
             pauseSong,
             setPlaylist,
             setPlayMode,
+            toggleVisualizer,
         };
-    }, []);
+    }, [toggleVisualizer]);
 
     useInterval(() => {
         if (!navigator.mediaSession || !MediaMetadata || seekTime !== null) {
@@ -313,6 +320,10 @@ function AppContainer() {
                         <CollectSong id={collectId} onCollect={handleCancle} />
                     </Modal>
                 )}
+                <Visualizer
+                    visible={showVisualizer}
+                    onClose={() => setShowVisualizer(false)}
+                />
             </StateContext.Provider>
         </FuncContext.Provider>
     );

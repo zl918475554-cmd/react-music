@@ -26,21 +26,35 @@ export type IconType =
     | "icon-next"
     | "icon-computer"
     | "icon-single"
-    | "icon-random";
+    | "icon-random"
+    | "icon-music"
+    | "icon-bar-chart"
+    | "icon-wave"
+    | "icon-particle"
+    | "icon-circle"
+    | "icon-3d"
+    | "icon-mirror"
+    | "icon-check";
 
 interface Props {
-    type: IconType;
+    type?: IconType;
     className?: string;
     style?: CSSProperties;
     onClick?: (evt: MouseEvent<SVGSVGElement>) => any;
+    icon?: string;
 }
 
-function Icon({ type, className: propsClassName, style, onClick }: Props) {
+function Icon({ type, className: propsClassName, style, onClick, icon }: Props) {
     const className = classNames(styles.icon, propsClassName);
+    const iconName = icon || type;
+
+    if (!iconName) {
+        return null;
+    }
 
     return (
         <svg className={className} style={style} onClick={onClick}>
-            <use xlinkHref={`#${type}`} />
+            <use xlinkHref={`#${iconName}`} />
         </svg>
     );
 }
