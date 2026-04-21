@@ -25,6 +25,7 @@ function Visualizer({ visible, onClose }: Props) {
     const animationRef = useRef<number>(0);
     const startTimeRef = useRef<number>(performance.now());
     const [currentStyle, setCurrentStyle] = useState<VisualizationStyle>('bars');
+    const currentStyleRef = useRef<VisualizationStyle>('bars');
     const [showStyleSelector, setShowStyleSelector] = useState(false);
     const [isPlaying, setIsPlaying] = useState(false);
 
@@ -67,7 +68,7 @@ function Visualizer({ visible, onClose }: Props) {
 
         if (data) {
             visualizers().render(
-                currentStyle,
+                currentStyleRef.current,
                 ctx,
                 canvas.width,
                 canvas.height,
@@ -99,7 +100,7 @@ function Visualizer({ visible, onClose }: Props) {
         }
 
         animationRef.current = requestAnimationFrame(renderLoop);
-    }, [analyzeAudio, currentStyle]);
+    }, [analyzeAudio]);
 
     const handleResize = useCallback(() => {
         const canvas = canvasRef.current;
@@ -138,6 +139,7 @@ function Visualizer({ visible, onClose }: Props) {
     }, [visible, renderLoop, handleResize]);
 
     useEffect(() => {
+        currentStyleRef.current = currentStyle;
         visualizers().reset();
         audioAnalysis().reset();
         startTimeRef.current = performance.now();
