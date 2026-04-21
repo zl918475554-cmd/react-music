@@ -22,6 +22,7 @@ class Visualizers {
     private particles: Particle[];
     private particleColors: string[];
     private glowIntensity: number;
+    private currentStyle: VisualizationStyle | null;
 
     constructor() {
         this.particles = [];
@@ -31,6 +32,7 @@ class Visualizers {
             '#00b894', '#e17055', '#0984e3', '#6c5ce7'
         ];
         this.glowIntensity = 0;
+        this.currentStyle = null;
     }
 
     /**
@@ -606,6 +608,21 @@ class Visualizers {
     }
 
     /**
+     * 完全清除画布并重置所有 Canvas 状态
+     */
+    private clearCanvas(ctx: CanvasRenderingContext2D, width: number, height: number): void {
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.globalAlpha = 1;
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.shadowBlur = 0;
+        ctx.shadowColor = 'transparent';
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(0, 0, width, height);
+        ctx.restore();
+    }
+
+    /**
      * 主渲染函数
      */
     render(
@@ -616,6 +633,11 @@ class Visualizers {
         data: AudioAnalysisData,
         time: number
     ): void {
+        if (this.currentStyle !== style) {
+            this.clearCanvas(ctx, width, height);
+            this.currentStyle = style;
+        }
+        
         const context: RendererContext = { ctx, width, height, time };
         
         switch (style) {
@@ -647,6 +669,7 @@ class Visualizers {
      */
     reset(): void {
         this.particles = [];
+        this.currentStyle = null;
     }
 }
 
