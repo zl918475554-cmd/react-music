@@ -26,6 +26,8 @@
     background: rgba(0, 0, 0, 0.3);
     backdrop-filter: blur(10px);
     border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    position: relative;
+    z-index: 1002;
 }
 
 .title-section {
@@ -85,6 +87,7 @@
 
 .style-selector {
     position: relative;
+    z-index: 1003;
 }
 
 .style-button {
@@ -198,6 +201,7 @@
     flex: 1;
     position: relative;
     overflow: hidden;
+    z-index: 1;
 }
 
 .visualizer-canvas {
