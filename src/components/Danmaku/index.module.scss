@@ -27,13 +27,13 @@
     background-color: rgba(0, 0, 0, 0.3);
     will-change: transform;
     left: 0;
-    transition: background-color 0.2s, transform 0.1s;
+    top: 0;
 }
 
 .danmaku-item:hover,
 .danmaku-paused {
-    background-color: rgba(0, 0, 0, 0.5);
-    transform: scale(1.05);
+    background-color: rgba(0, 0, 0, 0.6);
+    outline: 1px solid rgba(255, 255, 255, 0.3);
 }
 
 .danmaku-controls {
