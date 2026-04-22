@@ -5,3 +5,32 @@
     padding: 5px;
     position: relative;
 }
+
+.danmaku-toggle {
+    position: absolute;
+    top: -36px;
+    right: 16px;
+    z-index: 20;
+}
+
+.danmaku-btn {
+    width: 32px;
+    height: 32px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(255, 255, 255, 0.9);
+    border-radius: 50%;
+    cursor: pointer;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+    transition: transform 0.2s, box-shadow 0.2s;
+
+    &:hover {
+        transform: scale(1.1);
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+    }
+}
+
+.danmaku-icon {
+    font-size: 18px;
+}
