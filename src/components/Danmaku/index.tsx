@@ -11,59 +11,34 @@ interface Props {
     onToggle: () => void;
 }
 
-interface Track {
-    index: number;
-    available: boolean;
-    lastDanmakuEndTime: number;
+interface ActiveDanmaku {
+    item: DanmakuItem;
+    trackIndex: number;
+    currentOffset: number;
+    startOffset: number;
 }
+
+const TRACK_HEIGHT = 32;
+const TRACK_COUNT = 5;
+const BASE_SPEED = 60;
+const DANMAKU_SPACING = 50;
 
 function Danmaku({ visible, onToggle }: Props) {
     const containerRef = useRef<HTMLDivElement>(null);
-    const [danmakuList, setDanmakuList] = useState<DanmakuItem[]>([]);
-    const [activeDanmakuList, setActiveDanmakuList] = useState<DanmakuItem[]>([]);
-    const [tracks, setTracks] = useState<Track[]>([]);
+    const [danmakuQueue, setDanmakuQueue] = useState<DanmakuItem[]>([]);
+    const [activeDanmaku, setActiveDanmaku] = useState<ActiveDanmaku[]>([]);
     const [selectedColor, setSelectedColor] = useState<DanmakuColor>("#FFFFFF");
     const [selectedPosition, setSelectedPosition] = useState<DanmakuPosition>("middle");
     const [showSettings, setShowSettings] = useState(false);
     const [opacity, setOpacity] = useState(1);
     const [speed, setSpeed] = useState(8);
     const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+    
     const animationFrameRef = useRef<number>();
     const lastTimeRef = useRef<number>(0);
-    const danmakuElementsRef = useRef<Map<string, { element: HTMLDivElement; startTime: number; track: Track }>>(new Map());
+    const trackLastOffsetRef = useRef<number[]>(new Array(TRACK_COUNT).fill(-Infinity));
 
-    const initTracks = useCallback(() => {
-        const container = containerRef.current;
-        if (!container) return;
-
-        const trackHeight = 36;
-        const containerHeight = container.clientHeight;
-        const trackCount = Math.floor(containerHeight / trackHeight);
-
-        const newTracks: Track[] = [];
-        for (let i = 0; i < trackCount; i++) {
-            newTracks.push({
-                index: i,
-                available: true,
-                lastDanmakuEndTime: 0
-            });
-        }
-        setTracks(newTracks);
-    }, []);
-
-    useEffect(() => {
-        initTracks();
-        window.addEventListener('resize', initTracks);
-        return () => window.removeEventListener('resize', initTracks);
-    }, [initTracks]);
-
-    useEffect(() => {
-        if (visible) {
-            addMockDanmaku();
-        }
-    }, [visible]);
-
-    const addMockDanmaku = () => {
+    const addMockDanmaku = useCallback(() => {
         const mockDanmakuList: DanmakuItem[] = [
             createDanmaku("这首歌太好听了！", "#FF6600", "top"),
             createDanmaku("循环播放中...", "#00FFFF"),
@@ -79,36 +54,57 @@ function Danmaku({ visible, onToggle }: Props) {
 
         mockDanmakuList.forEach((danmaku, index) => {
             setTimeout(() => {
-                setDanmakuList(prev => [...prev, danmaku]);
-            }, index * 2000);
+                setDanmakuQueue(prev => [...prev, danmaku]);
+            }, index * 3000);
         });
-    };
+    }, []);
 
-    const getAvailableTrack = useCallback((position: DanmakuPosition): Track | null => {
-        if (tracks.length === 0) return null;
+    useEffect(() => {
+        if (visible) {
+            addMockDanmaku();
+        }
+    }, [visible, addMockDanmaku]);
 
+    const getAvailableTrack = useCallback((position: DanmakuPosition, viewportWidth: number): number => {
         let startIndex = 0;
-        let endIndex = tracks.length;
+        let endIndex = TRACK_COUNT;
 
         switch (position) {
             case "top":
-                endIndex = Math.ceil(tracks.length / 3);
+                endIndex = Math.ceil(TRACK_COUNT / 3);
                 break;
             case "bottom":
-                startIndex = Math.floor(tracks.length * 2 / 3);
+                startIndex = Math.floor(TRACK_COUNT * 2 / 3);
                 break;
             case "middle":
             default:
-                startIndex = Math.ceil(tracks.length / 3);
-                endIndex = Math.floor(tracks.length * 2 / 3);
+                startIndex = Math.ceil(TRACK_COUNT / 3);
+                endIndex = Math.floor(TRACK_COUNT * 2 / 3);
                 break;
         }
 
-        const availableTracks = tracks.slice(startIndex, endIndex).filter(track => track.available);
-        if (availableTracks.length === 0) return null;
+        if (startIndex >= endIndex) {
+            startIndex = 0;
+            endIndex = TRACK_COUNT;
+        }
 
-        return availableTracks[Math.floor(Math.random() * availableTracks.length)];
-    }, [tracks]);
+        let bestTrack = startIndex;
+        let bestOffset = -Infinity;
+
+        for (let i = startIndex; i < endIndex; i++) {
+            const lastOffset = trackLastOffsetRef.current[i];
+            if (lastOffset === undefined || lastOffset < -DANMAKU_SPACING) {
+                bestTrack = i;
+                break;
+            }
+            if (lastOffset > bestOffset) {
+                bestOffset = lastOffset;
+                bestTrack = i;
+            }
+        }
+
+        return bestTrack;
+    }, []);
 
     const sendDanmaku = useCallback((content: string) => {
         if (!content.trim()) {
@@ -121,7 +117,7 @@ function Danmaku({ visible, onToggle }: Props) {
         }
 
         const danmaku = createDanmaku(content, selectedColor, selectedPosition);
-        setDanmakuList(prev => [...prev, danmaku]);
+        setDanmakuQueue(prev => [...prev, danmaku]);
     }, [selectedColor, selectedPosition]);
 
     useEffect(() => {
@@ -129,68 +125,59 @@ function Danmaku({ visible, onToggle }: Props) {
             if (animationFrameRef.current) {
                 cancelAnimationFrame(animationFrameRef.current);
             }
+            lastTimeRef.current = 0;
             return;
         }
+
+        const viewportWidth = window.innerWidth;
 
         const animate = (currentTime: number) => {
             if (lastTimeRef.current === 0) {
                 lastTimeRef.current = currentTime;
             }
 
-            const deltaTime = currentTime - lastTimeRef.current;
+            const deltaTime = Math.min((currentTime - lastTimeRef.current) / 1000, 0.1);
             lastTimeRef.current = currentTime;
 
-            const container = containerRef.current;
-            if (!container) {
-                animationFrameRef.current = requestAnimationFrame(animate);
-                return;
+            const movement = BASE_SPEED * speed * deltaTime;
+
+            if (danmakuQueue.length > 0) {
+                setDanmakuQueue(prevQueue => {
+                    if (prevQueue.length === 0) return prevQueue;
+                    
+                    const item = prevQueue[0];
+                    const trackIndex = getAvailableTrack(item.position, viewportWidth);
+                    
+                    setActiveDanmaku(prevActive => [
+                        ...prevActive,
+                        {
+                            item,
+                            trackIndex,
+                            currentOffset: viewportWidth,
+                            startOffset: viewportWidth
+                        }
+                    ]);
+                    
+                    trackLastOffsetRef.current[trackIndex] = viewportWidth;
+                    
+                    return prevQueue.slice(1);
+                });
             }
 
-            if (danmakuList.length > 0) {
-                const newActiveList: DanmakuItem[] = [...activeDanmakuList];
-                
-                danmakuList.forEach(danmaku => {
-                    if (!newActiveList.find(d => d.id === danmaku.id)) {
-                        const track = getAvailableTrack(danmaku.position);
-                        if (track) {
-                            newActiveList.push(danmaku);
-                            track.available = false;
-                            
-                            setTracks(prev => prev.map(t => 
-                                t.index === track.index ? { ...t, available: false, lastDanmakuEndTime: currentTime } : t
-                            ));
-                        }
+            setActiveDanmaku(prevActive => {
+                const updated = prevActive.map(d => ({
+                    ...d,
+                    currentOffset: d.currentOffset - movement
+                })).filter(d => d.currentOffset > -500);
+
+                updated.forEach(d => {
+                    if (trackLastOffsetRef.current[d.trackIndex] === d.startOffset) {
+                        trackLastOffsetRef.current[d.trackIndex] = d.currentOffset;
                     }
                 });
-                
-                setActiveDanmakuList(newActiveList);
-            }
 
-            const containerWidth = container.clientWidth;
-            const elementsToRemove: string[] = [];
-
-            danmakuElementsRef.current.forEach((data, id) => {
-                const { element, track } = data;
-                const currentLeft = parseFloat(element.style.left) || containerWidth;
-                const newLeft = currentLeft - (speed * deltaTime / 16);
-
-                element.style.left = `${newLeft}px`;
-
-                if (newLeft < -element.offsetWidth) {
-                    elementsToRemove.push(id);
-                    setTracks(prev => prev.map(t => 
-                        t.index === track.index ? { ...t, available: true } : t
-                    ));
-                }
+                return updated;
             });
-
-            if (elementsToRemove.length > 0) {
-                elementsToRemove.forEach(id => {
-                    danmakuElementsRef.current.delete(id);
-                });
-                setActiveDanmakuList(prev => prev.filter(d => !elementsToRemove.includes(d.id)));
-                setDanmakuList(prev => prev.filter(d => !elementsToRemove.includes(d.id)));
-            }
 
             animationFrameRef.current = requestAnimationFrame(animate);
         };
@@ -202,7 +189,7 @@ function Danmaku({ visible, onToggle }: Props) {
                 cancelAnimationFrame(animationFrameRef.current);
             }
         };
-    }, [visible, danmakuList, activeDanmakuList, getAvailableTrack, speed]);
+    }, [visible, danmakuQueue, getAvailableTrack, speed]);
 
     const insertEmoji = useCallback((emoji: string) => {
         setShowEmojiPicker(false);
@@ -213,41 +200,41 @@ function Danmaku({ visible, onToggle }: Props) {
         setOpacity(prev => prev === 1 ? 0.5 : 1);
     }, []);
 
+    const containerHeight = TRACK_COUNT * TRACK_HEIGHT + 60;
+
     return (
-        <div className={style['danmaku-wrapper']}>
+        <div 
+            className={style['danmaku-wrapper']}
+            style={{ 
+                top: `-${containerHeight}px`,
+                height: `${containerHeight}px`
+            }}
+        >
             <div 
                 className={style['danmaku-container']}
                 ref={containerRef}
-                style={{ opacity }}
+                style={{ 
+                    opacity,
+                    height: `${TRACK_COUNT * TRACK_HEIGHT}px`,
+                    width: '100vw',
+                    left: '50%',
+                    transform: 'translateX(-50%)'
+                }}
             >
-                {activeDanmakuList.map(danmaku => {
-                    const track = tracks.find(t => t.index === Math.floor(Math.random() * tracks.length));
-                    const trackIndex = track?.index || 0;
-                    
-                    return (
-                        <div
-                            key={danmaku.id}
-                            className={style['danmaku-item']}
-                            style={{
-                                color: danmaku.color,
-                                top: `${trackIndex * 36 + 4}px`,
-                                left: '100%',
-                                fontSize: danmaku.isEmoji ? '24px' : '16px'
-                            }}
-                            ref={(el) => {
-                                if (el && track) {
-                                    danmakuElementsRef.current.set(danmaku.id, {
-                                        element: el,
-                                        startTime: performance.now(),
-                                        track
-                                    });
-                                }
-                            }}
-                        >
-                            {danmaku.content}
-                        </div>
-                    );
-                })}
+                {activeDanmaku.map(({ item, trackIndex, currentOffset }) => (
+                    <div
+                        key={item.id}
+                        className={style['danmaku-item']}
+                        style={{
+                            color: item.color,
+                            top: `${trackIndex * TRACK_HEIGHT}px`,
+                            transform: `translateX(${currentOffset}px)`,
+                            fontSize: item.isEmoji ? '22px' : '15px'
+                        }}
+                    >
+                        {item.content}
+                    </div>
+                ))}
             </div>
             
             {visible && (

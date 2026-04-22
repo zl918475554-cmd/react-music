@@ -1,10 +1,8 @@
 .danmaku-wrapper {
     position: absolute;
-    top: -200px;
     left: 0;
     right: 0;
-    height: 200px;
-    overflow: hidden;
+    overflow: visible;
     pointer-events: none;
     z-index: 10;
 }
@@ -12,9 +10,6 @@
 .danmaku-container {
     position: absolute;
     top: 0;
-    left: 0;
-    right: 0;
-    bottom: 60px;
     overflow: hidden;
     pointer-events: none;
 }
@@ -26,10 +21,11 @@
     pointer-events: none;
     font-weight: 500;
     line-height: 28px;
-    padding: 2px 8px;
+    padding: 2px 10px;
     border-radius: 4px;
     background-color: rgba(0, 0, 0, 0.3);
-    will-change: left;
+    will-change: transform;
+    left: 0;
 }
 
 .danmaku-controls {
