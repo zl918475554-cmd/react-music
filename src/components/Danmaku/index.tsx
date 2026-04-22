@@ -15,13 +15,13 @@ interface ActiveDanmaku {
     item: DanmakuItem;
     trackIndex: number;
     currentOffset: number;
-    startOffset: number;
+    isPaused: boolean;
 }
 
 const TRACK_HEIGHT = 32;
 const TRACK_COUNT = 5;
 const BASE_SPEED = 60;
-const DANMAKU_SPACING = 50;
+const DANMAKU_SPACING = 100;
 
 function Danmaku({ visible, onToggle }: Props) {
     const containerRef = useRef<HTMLDivElement>(null);
@@ -36,7 +36,9 @@ function Danmaku({ visible, onToggle }: Props) {
     
     const animationFrameRef = useRef<number>();
     const lastTimeRef = useRef<number>(0);
-    const trackLastOffsetRef = useRef<number[]>(new Array(TRACK_COUNT).fill(-Infinity));
+    const trackLastOffsetRef = useRef<Map<number, number>>(new Map());
+    const pausedDanmakuRef = useRef<Set<string>>(new Set());
+    const danmakuWidthRef = useRef<Map<string, number>>(new Map());
 
     const addMockDanmaku = useCallback(() => {
         const mockDanmakuList: DanmakuItem[] = [
@@ -92,8 +94,8 @@ function Danmaku({ visible, onToggle }: Props) {
         let bestOffset = -Infinity;
 
         for (let i = startIndex; i < endIndex; i++) {
-            const lastOffset = trackLastOffsetRef.current[i];
-            if (lastOffset === undefined || lastOffset < -DANMAKU_SPACING) {
+            const lastOffset = trackLastOffsetRef.current.get(i) ?? -Infinity;
+            if (lastOffset < viewportWidth - DANMAKU_SPACING) {
                 bestTrack = i;
                 break;
             }
@@ -120,12 +122,31 @@ function Danmaku({ visible, onToggle }: Props) {
         setDanmakuQueue(prev => [...prev, danmaku]);
     }, [selectedColor, selectedPosition]);
 
+    const handleDanmakuMouseEnter = useCallback((id: string) => {
+        pausedDanmakuRef.current.add(id);
+        setActiveDanmaku(prev => prev.map(d => 
+            d.item.id === id ? { ...d, isPaused: true } : d
+        ));
+    }, []);
+
+    const handleDanmakuMouseLeave = useCallback((id: string) => {
+        pausedDanmakuRef.current.delete(id);
+        setActiveDanmaku(prev => prev.map(d => 
+            d.item.id === id ? { ...d, isPaused: false } : d
+        ));
+    }, []);
+
+    const setDanmakuWidth = useCallback((id: string, width: number) => {
+        danmakuWidthRef.current.set(id, width);
+    }, []);
+
     useEffect(() => {
         if (!visible) {
             if (animationFrameRef.current) {
                 cancelAnimationFrame(animationFrameRef.current);
             }
             lastTimeRef.current = 0;
+            pausedDanmakuRef.current.clear();
             return;
         }
 
@@ -154,26 +175,49 @@ function Danmaku({ visible, onToggle }: Props) {
                             item,
                             trackIndex,
                             currentOffset: viewportWidth,
-                            startOffset: viewportWidth
+                            isPaused: false
                         }
                     ]);
                     
-                    trackLastOffsetRef.current[trackIndex] = viewportWidth;
+                    trackLastOffsetRef.current.set(trackIndex, viewportWidth);
                     
                     return prevQueue.slice(1);
                 });
             }
 
             setActiveDanmaku(prevActive => {
-                const updated = prevActive.map(d => ({
-                    ...d,
-                    currentOffset: d.currentOffset - movement
-                })).filter(d => d.currentOffset > -500);
+                if (prevActive.length === 0) return prevActive;
 
-                updated.forEach(d => {
-                    if (trackLastOffsetRef.current[d.trackIndex] === d.startOffset) {
-                        trackLastOffsetRef.current[d.trackIndex] = d.currentOffset;
+                const updated: ActiveDanmaku[] = [];
+                const trackOffsets = new Map<number, number>();
+
+                for (const d of prevActive) {
+                    const isPaused = pausedDanmakuRef.current.has(d.item.id);
+                    let newOffset = d.currentOffset;
+                    
+                    if (!isPaused) {
+                        newOffset = d.currentOffset - movement;
                     }
+
+                    const danmakuWidth = danmakuWidthRef.current.get(d.item.id) ?? 100;
+                    if (newOffset < -danmakuWidth - 50) {
+                        continue;
+                    }
+
+                    updated.push({
+                        ...d,
+                        currentOffset: newOffset,
+                        isPaused
+                    });
+
+                    const currentTrackOffset = trackOffsets.get(d.trackIndex) ?? -Infinity;
+                    if (newOffset > currentTrackOffset) {
+                        trackOffsets.set(d.trackIndex, newOffset);
+                    }
+                }
+
+                trackOffsets.forEach((offset, trackIndex) => {
+                    trackLastOffsetRef.current.set(trackIndex, offset);
                 });
 
                 return updated;
@@ -221,15 +265,23 @@ function Danmaku({ visible, onToggle }: Props) {
                     transform: 'translateX(-50%)'
                 }}
             >
-                {activeDanmaku.map(({ item, trackIndex, currentOffset }) => (
+                {activeDanmaku.map(({ item, trackIndex, currentOffset, isPaused }) => (
                     <div
                         key={item.id}
-                        className={style['danmaku-item']}
+                        className={`${style['danmaku-item']} ${isPaused ? style['danmaku-paused'] : ''}`}
                         style={{
                             color: item.color,
                             top: `${trackIndex * TRACK_HEIGHT}px`,
                             transform: `translateX(${currentOffset}px)`,
-                            fontSize: item.isEmoji ? '22px' : '15px'
+                            fontSize: item.isEmoji ? '22px' : '15px',
+                            zIndex: isPaused ? 100 : 1
+                        }}
+                        onMouseEnter={() => handleDanmakuMouseEnter(item.id)}
+                        onMouseLeave={() => handleDanmakuMouseLeave(item.id)}
+                        ref={(el) => {
+                            if (el) {
+                                setDanmakuWidth(item.id, el.offsetWidth);
+                            }
                         }}
                     >
                         {item.content}
