@@ -11,20 +11,20 @@ interface Props {
     onToggle: () => void;
 }
 
-interface DanmakuElement {
+interface DanmakuState {
     id: string;
     item: DanmakuItem;
-    element: HTMLDivElement;
     trackIndex: number;
     currentX: number;
     width: number;
     isPaused: boolean;
+    pausedX: number | null;
 }
 
 const TRACK_HEIGHT = 32;
 const TRACK_COUNT = 5;
-const BASE_SPEED = 80;
-const DANMAKU_SPACING = 120;
+const BASE_SPEED = 60;
+const DANMAKU_SPACING = 150;
 
 function Danmaku({ visible, onToggle }: Props) {
     const containerRef = useRef<HTMLDivElement>(null);
@@ -36,9 +36,9 @@ function Danmaku({ visible, onToggle }: Props) {
     const [speed, setSpeed] = useState(5);
     const [showEmojiPicker, setShowEmojiPicker] = useState(false);
     
-    const animationFrameRef = useRef<number>();
+    const animationFrameRef = useRef<number | null>(null);
     const lastTimeRef = useRef<number>(0);
-    const danmakuElementsRef = useRef<Map<string, DanmakuElement>>(new Map());
+    const danmakuMapRef = useRef<Map<string, { state: DanmakuState; element: HTMLDivElement }>>(new Map());
     const trackLastXRef = useRef<number[]>(new Array(TRACK_COUNT).fill(-Infinity));
     const isRunningRef = useRef(false);
 
@@ -61,7 +61,7 @@ function Danmaku({ visible, onToggle }: Props) {
                 if (isRunningRef.current) {
                     setDanmakuQueue(prev => [...prev, danmaku]);
                 }
-            }, index * 3000);
+            }, index * 3500);
         });
     }, []);
 
@@ -120,76 +120,94 @@ function Danmaku({ visible, onToggle }: Props) {
         setDanmakuQueue(prev => [...prev, danmaku]);
     }, [selectedColor, selectedPosition]);
 
-    const createDanmakuElement = useCallback((item: DanmakuItem, viewportWidth: number): DanmakuElement | null => {
+    const createAndAddDanmaku = useCallback((item: DanmakuItem, viewportWidth: number): boolean => {
         const container = containerRef.current;
-        if (!container) return null;
+        if (!container) return false;
+
+        if (danmakuMapRef.current.has(item.id)) {
+            return false;
+        }
 
         const trackIndex = getAvailableTrack(item.position, viewportWidth);
+        const initialX = viewportWidth;
+
         const element = document.createElement('div');
-        
         element.className = style['danmaku-item'];
         element.style.color = item.color;
-        element.style.top = `${trackIndex * TRACK_HEIGHT}px`;
         element.style.fontSize = item.isEmoji ? '22px' : '15px';
+        element.style.transform = `translate(${initialX}px, ${trackIndex * TRACK_HEIGHT}px)`;
         element.textContent = item.content;
-        element.dataset.danmakuId = item.id;
+
+        const state: DanmakuState = {
+            id: item.id,
+            item,
+            trackIndex,
+            currentX: initialX,
+            width: 0,
+            isPaused: false,
+            pausedX: null
+        };
 
         element.addEventListener('mouseenter', () => {
-            const danmakuEl = danmakuElementsRef.current.get(item.id);
-            if (danmakuEl) {
-                danmakuEl.isPaused = true;
-                element.classList.add(style['danmaku-paused']);
-                element.style.zIndex = '100';
+            const entry = danmakuMapRef.current.get(item.id);
+            if (entry && !entry.state.isPaused) {
+                entry.state.isPaused = true;
+                entry.state.pausedX = entry.state.currentX;
+                entry.element.classList.add(style['danmaku-paused']);
+                entry.element.style.zIndex = '100';
             }
         });
 
         element.addEventListener('mouseleave', () => {
-            const danmakuEl = danmakuElementsRef.current.get(item.id);
-            if (danmakuEl) {
-                danmakuEl.isPaused = false;
-                element.classList.remove(style['danmaku-paused']);
-                element.style.zIndex = '1';
+            const entry = danmakuMapRef.current.get(item.id);
+            if (entry && entry.state.isPaused) {
+                entry.state.isPaused = false;
+                entry.state.pausedX = null;
+                entry.element.classList.remove(style['danmaku-paused']);
+                entry.element.style.zIndex = '1';
             }
         });
 
         container.appendChild(element);
 
         const width = element.offsetWidth;
-        const initialX = viewportWidth;
-
-        element.style.transform = `translateX(${initialX}px)`;
+        state.width = width;
 
         trackLastXRef.current[trackIndex] = initialX + width;
 
-        return {
-            id: item.id,
-            item,
-            element,
-            trackIndex,
-            currentX: initialX,
-            width,
-            isPaused: false
-        };
+        danmakuMapRef.current.set(item.id, { state, element });
+
+        return true;
     }, [getAvailableTrack]);
 
-    const removeDanmakuElement = useCallback((id: string) => {
-        const danmakuEl = danmakuElementsRef.current.get(id);
-        if (danmakuEl) {
-            if (danmakuEl.element.parentNode) {
-                danmakuEl.element.parentNode.removeChild(danmakuEl.element);
+    const removeDanmaku = useCallback((id: string) => {
+        const entry = danmakuMapRef.current.get(id);
+        if (entry) {
+            if (entry.element.parentNode) {
+                entry.element.parentNode.removeChild(entry.element);
             }
-            danmakuElementsRef.current.delete(id);
+            danmakuMapRef.current.delete(id);
         }
     }, []);
+
+    const clearAllDanmaku = useCallback(() => {
+        danmakuMapRef.current.forEach((_, id) => {
+            removeDanmaku(id);
+        });
+        danmakuMapRef.current.clear();
+        trackLastXRef.current = new Array(TRACK_COUNT).fill(-Infinity);
+    }, [removeDanmaku]);
 
     useEffect(() => {
         if (!visible) {
             isRunningRef.current = false;
-            if (animationFrameRef.current) {
+            if (animationFrameRef.current !== null) {
                 cancelAnimationFrame(animationFrameRef.current);
-                animationFrameRef.current = undefined;
+                animationFrameRef.current = null;
             }
             lastTimeRef.current = 0;
+            clearAllDanmaku();
+            setDanmakuQueue([]);
             return;
         }
 
@@ -218,11 +236,7 @@ function Danmaku({ visible, onToggle }: Props) {
                     if (prevQueue.length === 0 || !isRunningRef.current) return prevQueue;
                     
                     const item = prevQueue[0];
-                    const newElement = createDanmakuElement(item, viewportWidth);
-                    
-                    if (newElement) {
-                        danmakuElementsRef.current.set(item.id, newElement);
-                    }
+                    createAndAddDanmaku(item, viewportWidth);
                     
                     return prevQueue.slice(1);
                 });
@@ -231,19 +245,19 @@ function Danmaku({ visible, onToggle }: Props) {
             const toRemove: string[] = [];
             const trackMaxX = new Map<number, number>();
 
-            danmakuElementsRef.current.forEach((danmakuEl, id) => {
-                if (!danmakuEl.isPaused) {
-                    danmakuEl.currentX -= movement;
-                    danmakuEl.element.style.transform = `translateX(${danmakuEl.currentX}px)`;
+            danmakuMapRef.current.forEach(({ state, element }, id) => {
+                if (!state.isPaused) {
+                    state.currentX -= movement;
+                    element.style.transform = `translate(${state.currentX}px, ${state.trackIndex * TRACK_HEIGHT}px)`;
                 }
 
-                const currentMax = trackMaxX.get(danmakuEl.trackIndex) ?? -Infinity;
-                const danmakuRight = danmakuEl.currentX + danmakuEl.width;
+                const currentMax = trackMaxX.get(state.trackIndex) ?? -Infinity;
+                const danmakuRight = state.currentX + state.width;
                 if (danmakuRight > currentMax) {
-                    trackMaxX.set(danmakuEl.trackIndex, danmakuRight);
+                    trackMaxX.set(state.trackIndex, danmakuRight);
                 }
 
-                if (danmakuEl.currentX < -danmakuEl.width - 50) {
+                if (state.currentX < -state.width - 100) {
                     toRemove.push(id);
                 }
             });
@@ -253,7 +267,7 @@ function Danmaku({ visible, onToggle }: Props) {
             });
 
             toRemove.forEach(id => {
-                removeDanmakuElement(id);
+                removeDanmaku(id);
             });
 
             if (isRunningRef.current) {
@@ -265,20 +279,12 @@ function Danmaku({ visible, onToggle }: Props) {
 
         return () => {
             isRunningRef.current = false;
-            if (animationFrameRef.current) {
+            if (animationFrameRef.current !== null) {
                 cancelAnimationFrame(animationFrameRef.current);
-                animationFrameRef.current = undefined;
+                animationFrameRef.current = null;
             }
         };
-    }, [visible, danmakuQueue, speed, addMockDanmaku, createDanmakuElement, removeDanmakuElement]);
-
-    useEffect(() => {
-        return () => {
-            danmakuElementsRef.current.forEach((_, id) => {
-                removeDanmakuElement(id);
-            });
-        };
-    }, [removeDanmakuElement]);
+    }, [visible, danmakuQueue, speed, addMockDanmaku, createAndAddDanmaku, clearAllDanmaku, removeDanmaku]);
 
     const insertEmoji = useCallback((emoji: string) => {
         setShowEmojiPicker(false);
